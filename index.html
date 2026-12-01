@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>VAANI — AI Voice Assistant</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙️</text></svg>"/>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg: #05070a;
+      --bg-panel: rgba(15, 23, 42, 0.45);
+      --glass: rgba(30, 41, 59, 0.5);
+      --glass-border: rgba(255, 255, 255, 0.08);
+      --glass-glow: rgba(56, 189, 248, 0.15);
+      
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.4);
+      --secondary: #818cf8;
+      --secondary-glow: rgba(129, 140, 248, 0.4);
+      --success: #34d399;
+      --warning: #fbbf24;
+      --danger: #f87171;
+      
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-sm: 8px;
+      --orb-size: 160px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body {
+      font-family: 'Space Grotesk', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+    }
+
+    /* ─ Dynamic Mesh Background ─ */
+    .mesh-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background: radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.15) 0%, transparent 50%),
+                  radial-gradient(circle at 100% 0%, rgba(129, 140, 248, 0.15) 0%, transparent 50%),
+                  radial-gradient(circle at 50% 100%, rgba(163, 230, 53, 0.1) 0%, transparent 50%);
+      filter: blur(80px);
+    }
+    
+    #bg-canvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.4; }
+
+    /* ─ Layout ─ */
+    .app-container {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      max-width: 1200px;
+      padding: 0 24px;
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 32px;
+      margin: 40px 0;
+    }
+
+    /* ─ Header ─ */
+    header {
+      width: 100%;
+      max-width: 1200px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 32px 24px;
+      position: relative;
+      z-index: 100;
+    }
+    
+    .logo-container { display: flex; flex-direction: column; gap: 4px; }
+    .logo {
+      font-size: 1.8rem;
+      font-weight: 800;
+      letter-spacing: -1px;
+      background: linear-gradient(135deg, var(--accent), var(--secondary));
+      background-clip: text;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 0 10px var(--accent-glow));
+    }
+    .logo-sub {
+      font-size: 0.65rem;
+      letter-spacing: 3px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 20px;
+      background: var(--glass);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--glass-border);
+      border-radius: 100px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      transition: 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .status-pill.glow {
+      border-color: var(--accent);
+      box-shadow: 0 0 20px var(--accent-glow);
+      color: var(--text);
+    }
+    .sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); transition: 0.4s; }
+    .sdot.idle { background: var(--text-dim); }
+    .sdot.wake { background: var(--warning); box-shadow: 0 0 15px var(--warning); }
+    .sdot.listen { background: var(--accent); box-shadow: 0 0 15px var(--accent); }
+    .sdot.speak { background: var(--secondary); box-shadow: 0 0 15px var(--secondary); }
+
+    /* ─ Main Hub ─ */
+    .main-hub {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 40px;
+    }
+
+    .hero {
+      position: relative;
+      width: 100%;
+      padding: 60px 40px;
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      transition: 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .hero:hover { border-color: rgba(255, 255, 255, 0.15); box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
+
+    /* Aether Core */
+    .orb-wrapper { position: relative; width: 280px; height: 280px; display: flex; align-items: center; justify-content: center; }
+    .orb {
+      position: relative;
+      width: var(--orb-size);
+      height: var(--orb-size);
+      border-radius: 50%;
+      cursor: pointer;
+      background: radial-gradient(circle at 35% 30%, var(--accent), var(--secondary) 60%, var(--bg));
+      box-shadow: 0 0 50px var(--accent-glow), 0 0 100px var(--secondary-glow), inset 0 0 20px rgba(255,255,255,0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      transition: 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .orb:hover { transform: scale(1.05); }
+
+    .orb-pulse {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .s-listen .orb-pulse { animation: emit-pulse 2s infinite; }
+    .s-wake .orb-pulse { animation: emit-pulse 1.5s infinite; }
+    .s-speak .orb-pulse { animation: emit-pulse 1s infinite; border-color: var(--secondary); }
+
+    @keyframes emit-pulse {
+      0% { transform: scale(1); opacity: 0.8; }
+      100% { transform: scale(3.5); opacity: 0; }
+    }
+
+    .orb-rings {
+      position: absolute;
+      inset: 0;
+      border: 1px dashed rgba(255,255,255,0.1);
+      border-radius: 50%;
+      animation: rotate-ring 20s linear infinite;
+    }
+    .orb-rings::before {
+      content: ''; position: absolute; inset: -40px; border: 1px solid rgba(56, 189, 248, 0.1); border-radius: 50%;
+      animation: rotate-ring 30s linear infinite reverse;
+    }
+    @keyframes rotate-ring { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+    .orb-icon { font-size: 3.5rem; filter: drop-shadow(0 0 15px rgba(255,255,255,0.5)); }
+
+    /* Waveform */
+    #waveform { display: flex; align-items: center; gap: 4px; height: 32px; margin-top: 20px; }
+    .bar { width: 4px; border-radius: 100px; height: 6px; background: rgba(255,255,255,0.1); transition: 0.2s; }
+    .wav .bar { background: var(--accent); animation: bar-anim var(--bd) ease-in-out infinite alternate; }
+    @keyframes bar-anim { to { height: var(--bh); background: var(--secondary); } }
+
+    .slbl {
+      margin-top: 24px; font-size: 1rem; font-weight: 500; color: var(--text-muted);
+      letter-spacing: 0.5px;
+    }
+    .slbl b { color: var(--accent); }
+
+    /* ─ Live Transcript ─ */
+    .live {
+      width: 100%;
+      max-width: 800px;
+      padding: 20px 24px;
+      background: var(--glass);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      transition: 0.3s;
+    }
+    .live.glow { border-color: var(--accent-glow); box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+    .live-txt { font-size: 1.1rem; font-weight: 500; font-family: 'JetBrains Mono', monospace; color: var(--text); }
+    .live-txt.dim { color: var(--text-dim); }
+
+    /* ─ Sidebar (Session Log) ─ */
+    .sidebar {
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - 200px);
+      padding: 24px;
+    }
+    .sidebar-header {
+      font-size: 0.75rem;
+      font-weight: 800;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--glass-border);
+    }
+    .conv { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding-right: 8px; }
+    .conv::-webkit-scrollbar { width: 4px; }
+    .conv::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+
+    .bub { display: flex; gap: 12px; align-items: flex-start; animation: slide-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    .bub.u { flex-direction: row-reverse; }
+    @keyframes slide-in { from { opacity: 0; transform: translateY(10px); } }
+
+    .av {
+      width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 0.7rem;
+    }
+    .av.v { background: linear-gradient(135deg, var(--accent), var(--secondary)); color: var(--bg); }
+    .av.u { background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-muted); }
+
+    .m {
+      padding: 12px 16px; border-radius: 14px; font-size: 0.9rem; line-height: 1.5;
+      font-family: 'JetBrains Mono', monospace; word-wrap: break-word;
+    }
+    .bub.v .m { background: rgba(255,255,255,0.03); border: 1px solid var(--glass-border); color: var(--text); border-top-left-radius: 2px; }
+    .bub.u .m { background: var(--accent); color: var(--bg); font-weight: 600; border-top-right-radius: 2px; }
+    .mt { font-size: 0.65rem; color: var(--text-dim); margin-top: 6px; }
+
+    /* ─ Quick Commands ─ */
+    .quick-commands { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-top: 20px; }
+    .q {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      padding: 14px 18px;
+      border-radius: var(--radius-md);
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .q:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--bg);
+      transform: translateY(-4px);
+      box-shadow: 0 10px 20px var(--accent-glow);
+    }
+    .q span:first-child { font-size: 1.2rem; }
+
+    /* Input Area */
+    .input-row { width: 100%; display: flex; gap: 12px; margin-top: 32px; background: var(--glass); padding: 8px; border-radius: 100px; border: 1px solid var(--glass-border); }
+    .ti {
+      flex: 1; height: 50px; background: transparent; border: none; outline: none;
+      padding: 0 24px; color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 0.95rem;
+    }
+    .ti::placeholder { color: var(--text-dim); }
+    .sb {
+      padding: 0 28px; height: 50px; background: linear-gradient(135deg, var(--accent), var(--secondary));
+      border-radius: 100px; border: none; color: var(--bg); font-weight: 800; cursor: pointer;
+      font-size: 0.85rem; letter-spacing: 1px; transition: 0.3s;
+    }
+    .sb:hover { filter: brightness(1.1); transform: scale(1.05); }
+
+    /* ─ Permission Overlay ─ */
+    .ov { position: fixed; inset: 0; z-index: 1000; background: rgba(5, 7, 10, 0.8); backdrop-filter: blur(30px); display: flex; align-items: center; justify-content: center; }
+    .ovc {
+      background: var(--bg-panel); border: 1px solid var(--glass-border); border-radius: var(--radius-lg);
+      padding: 60px; max-width: 500px; width: 90%; text-align: center;
+      box-shadow: 0 40px 100px rgba(0,0,0,0.6);
+    }
+    .ovc h2 { font-size: 2rem; margin: 24px 0 12px; font-weight: 800; }
+    .ovc p { color: var(--text-muted); line-height: 1.6; margin-bottom: 32px; }
+    .pb {
+      padding: 16px 40px; background: linear-gradient(135deg, var(--accent), var(--secondary));
+      border-radius: 100px; border: none; color: var(--bg); font-weight: 800; font-size: 1rem; cursor: pointer;
+      transition: 0.3s; box-shadow: 0 20px 40px var(--accent-glow);
+    }
+    .pb:hover { transform: translateY(-4px); box-shadow: 0 30px 60px var(--accent-glow); }
+
+    /* Action button */
+    #actionBtn {
+      display: none; position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); z-index: 1100;
+      padding: 16px 36px; border-radius: 100px; background: var(--warning); color: #000; font-weight: 800;
+      text-decoration: none; box-shadow: 0 20px 50px rgba(251, 191, 36, 0.4);
+    }
+    #actionBtn.show { display: block; animation: btnPop 0.4s cubic-bezier(.34,1.56,.64,1); }
+
+    footer {
+      width: 100%; max-width: 1200px; padding: 40px 24px; display: flex; align-items: center;
+      justify-content: space-between; border-top: 1px solid var(--glass-border);
+      font-size: 0.75rem; color: var(--text-dim); margin-top: auto;
+    }
+    footer a { color: var(--text-muted); text-decoration: none; font-weight: 700; }
+    footer a:hover { color: var(--accent); }
+
+    @media (max-width: 950px) {
+      .app-container { grid-template-columns: 1fr; }
+      .sidebar { height: 400px; }
+    }
+  </style>
+
+
+    @media(max-width:580px){
+      header{padding:14px 14px 14px}.hero{margin:24px 0 12px}
+      .ring:nth-child(3){display:none}.qg{grid-template-columns:1fr 1fr}
+    }
+  </style>
+</head>
+<body>
+<div class="mesh-bg"></div>
+<canvas id="bg-canvas"></canvas>
+
+<!-- ACTION BUTTON -->
+<a id="actionBtn" href="#" target="_blank" rel="noopener noreferrer">⚡ OPEN URL</a>
+
+<!-- PERMISSION OVERLAY -->
+<div class="ov" id="permOv">
+  <div class="ovc">
+    <div style="font-size:3.5rem;filter:drop-shadow(0 0 20px var(--accent-glow))">🎙️</div>
+    <h2>INIT VAANI</h2>
+    <p>VAANI listens for <strong>"Hi Vaani"</strong> and controls your browser by voice — like Siri &amp; Alexa.</p>
+    <button class="pb" id="allowBtn">⚡ START SESSION</button>
+  </div>
+</div>
+
+<!-- NO SUPPORT OVERLAY -->
+<div class="ov" id="noSupOv" style="display:none">
+  <div class="ovc">
+    <div style="font-size:3.5rem">⚠️</div>
+    <h2>UNSUPPORTED BROWSER</h2>
+    <p>VAANI requires the <strong>Web Speech API</strong>, which is currently only supported in Chrome and Edge.</p>
+    <a href="https://www.google.com/chrome/" target="_blank"><button class="pb">GET CHROME</button></a>
+  </div>
+</div>
+
+<header>
+  <div class="logo-container">
+    <div class="logo">VAANI</div>
+    <span class="logo-sub">Voice Activated AI Navigation Intelligence</span>
+  </div>
+  <div class="status-pill" id="pill">
+    <div class="sdot" id="sdot"></div>
+    <span id="ptxt">INITIATING…</span>
+  </div>
+</header>
+
+<div class="app-container">
+  <div class="main-hub">
+    <section class="hero">
+      <div class="orb-wrapper">
+        <div class="orb-rings"></div>
+        <div class="orb" id="orb" tabindex="0" role="button" aria-label="Activate VAANI"
+          onclick="manualTrigger()" onkeydown="if(event.key==='Enter')manualTrigger()">
+          <div class="orb-pulse"></div>
+          <div class="orb-icon" id="icon">🎙️</div>
+        </div>
+      </div>
+      <div id="waveform"></div>
+      <div class="slbl" id="slbl">Say <b>"Hi Vaani"</b> to begin</div>
+    </section>
+
+    <div class="live" id="live">
+      <div class="live-txt dim" id="ltxt">Standing by...</div>
+    </div>
+
+    <div class="quick-commands">
+      <div class="q" onclick="go('Open new tab')"><span>➕</span> new_tab()</div>
+      <div class="q" onclick="go('Search for latest technology news')"><span>🔍</span> search(tech)</div>
+      <div class="q" onclick="go('Play Bollywood songs')"><span>🎵</span> play(music)</div>
+      <div class="q" onclick="go('What time is it?')"><span>⏰</span> get_time()</div>
+      <div class="q" onclick="go('Weather in Mumbai')"><span>🌦️</span> get_weather()</div>
+      <div class="q" onclick="go('Tell me a joke')"><span>😂</span> joke(random)</div>
+    </div>
+
+    <div class="input-row">
+      <input class="ti" id="ti" type="text" placeholder="Type a command..."
+        onkeydown="if(event.key==='Enter'&&this.value.trim()){go(this.value);this.value=''}"/>
+      <button class="sb" onclick="var v=document.getElementById('ti');if(v.value.trim()){go(v.value);v.value=''}">SEND</button>
+    </div>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-header">Recent Interactions</div>
+    <div class="conv" id="conv">
+      <div class="bub v"><div class="av v">V</div>
+        <div class="mw"><div class="m">Aether Core online. 👋 Say <strong>"Hi Vaani"</strong> or tap the core to start.</div>
+        <div class="mt">System Start</div></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<footer>
+  <span>VAANI AETHER PREMIUM © 2026</span>
+  <div style="display:flex;gap:20px">
+    <a href="#" onclick="clearC();return false">PURGE LOG</a>
+    <a href="https://www.google.com/chrome/" target="_blank">CHROME ONLY</a>
+  </div>
+</footer>
+
+
+<script>
+/* ════════════════════════════════
+   VAANI — Definitive Edition
+   Fixes:
+   1. Popup bypass via action button
+   2. Recognition state preserved on restart
+   3. Better language + alternatives
+   ════════════════════════════════ */
+
+// ─ Canvas ──────────────────────────────────────
+const cv=document.getElementById('bg-canvas'),cx=cv.getContext('2d');
+let pts=[];
+const rsz=()=>{cv.width=innerWidth;cv.height=innerHeight};
+rsz();window.addEventListener('resize',rsz);
+
+// Grid-based dot field instead of random nebula
+const mkPts=()=>{
+  pts=[];
+  const cols=Math.ceil(cv.width/48);
+  const rows=Math.ceil(cv.height/48);
+  for(let i=0;i<cols;i++) for(let j=0;j<rows;j++){
+    pts.push({
+      x:i*48+24,y:j*48+24,
+      ox:i*48+24,oy:j*48+24,
+      r:Math.random()*.8+.15,
+      o:Math.random()*.2+.03,
+      phase:Math.random()*Math.PI*2,
+      speed:Math.random()*.015+.008,
+    });
+  }
+};
+mkPts();window.addEventListener('resize',mkPts);
+
+let tick=0;
+(function anim(){
+  tick+=.01;
+  cx.clearRect(0,0,cv.width,cv.height);
+  // Draw subtle grid lines
+  cx.strokeStyle='rgba(34,197,94,.025)';cx.lineWidth=.5;
+  for(let x=0;x<cv.width;x+=48){
+    cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,cv.height);cx.stroke();
+  }
+  for(let y=0;y<cv.height;y+=48){
+    cx.beginPath();cx.moveTo(0,y);cx.lineTo(cv.width,y);cx.stroke();
+  }
+  // Animated dots at intersections
+  pts.forEach(p=>{
+    const glow=Math.sin(tick*p.speed*10+p.phase);
+    const size=p.r*(1+glow*.4);
+    const alpha=p.o*(0.6+glow*.4);
+    cx.beginPath();cx.arc(p.ox,p.oy,size,0,Math.PI*2);
+    cx.fillStyle=`rgba(163,230,53,${alpha})`;cx.fill();
+  });
+  requestAnimationFrame(anim);
+})();
+
+// ─ Waveform ────────────────────────────────────
+const wf=document.getElementById('waveform');
+for(let i=0;i<36;i++){
+  const b=document.createElement('div');b.className='bar';
+  const h=5+Math.sin(i/36*Math.PI)*20;
+  b.style.cssText=`--bh:${(h+Math.random()*16).toFixed(0)}px;--bd:${(.35+Math.random()*.4).toFixed(2)}s;animation-delay:${(i*.028).toFixed(3)}s`;
+  wf.appendChild(b);
+}
+const wave=on=>on?wf.classList.add('wav'):wf.classList.remove('wav');
+
+// ─ UI refs ──────────────────────────────────────
+const orb=document.getElementById('orb'),icon=document.getElementById('icon');
+const pill=document.getElementById('pill'),sdot=document.getElementById('sdot'),ptxt=document.getElementById('ptxt');
+const slbl=document.getElementById('slbl'),live=document.getElementById('live'),ltxt=document.getElementById('ltxt');
+const conv=document.getElementById('conv'),actionBtn=document.getElementById('actionBtn');
+
+// ─ State ────────────────────────────────────────
+// CRITICAL: awaitCmd is module-level, never reset by recognition restart
+let ST='idle',awaitCmd=false,cmdBuf='',cmdTmr=null,silTmr=null;
+
+function setState(s,lbl,lc,dc,em){
+  ST=s;
+  orb.className=`orb s-${s}`;icon.textContent=em;
+  slbl.innerHTML=lbl;slbl.className=`slbl ${lc||''}`;
+  sdot.className=`sdot ${dc||''}`;ptxt.textContent=lbl.replace(/<[^>]+>/g,'').slice(0,30).toUpperCase();
+  pill.className=`status-pill ${(s==='wake'||s==='listen'||s==='speak')?'glow':''}`;
+  live.className=`live ${(s==='wake'||s==='listen')?'glow':''}`;
+  wave(s==='wake'||s==='listen');
+}
+const goIdle  =()=>{setState('idle','Say <b>"Hi Vaani"</b> to wake me','','idle','🎙️');ltxt.textContent='Listening in background…';ltxt.className='live-txt dim';};
+const goWake  =()=>{setState('wake','✨ Listening for your command…','cyan','wake','⚡');ltxt.textContent='Awaiting command…';ltxt.className='live-txt';};
+const goListen=()=>setState('listen','🎙️ Listening…','blue','listen','●');
+const goSpeak =t=>{setState('speak','▶ Speaking…','purple','speak','🔊');ltxt.textContent=t.replace(/<[^>]+>/g,'').slice(0,80);ltxt.className='live-txt';};
+
+// ─ Action button (popup blocker bypass) ─────────
+let actionTimer=null;
+function showAction(url,label){
+  clearTimeout(actionTimer);
+  actionBtn.href=url;
+  actionBtn.textContent=`⚡ OPEN ${label.toUpperCase().slice(0,16)}`;
+  actionBtn.classList.add('show');
+  actionTimer=setTimeout(()=>actionBtn.classList.remove('show'),10000);
+}
+actionBtn.addEventListener('click',()=>{
+  setTimeout(()=>actionBtn.classList.remove('show'),300);
+});
+
+// ─ Navigation ───────────────────────────────────
+function gotoURL(url,label){
+  const w=window.open(url,'_blank');
+  if(!w||w.closed){
+    showAction(url,label);
+    addBub('v',`⚠️ Popup was blocked. <a href="${url}" target="_blank" rel="noopener">Click here to open ${label}</a> (or tap the button below)`);
+  } else {
+    addBub('v',`🌐 Opened <strong>${label}</strong> in a new tab.`);
+  }
+}
+
+// ─ Conversation ─────────────────────────────────
+const nowT=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+function addBub(who,html){
+  const d=document.createElement('div');
+  d.className=`bub ${who}`;
+  d.innerHTML=who==='v'
+    ?`<div class="av v">V</div><div class="mw"><div class="m">${html}</div><div class="mt">${nowT()}</div></div>`
+    :`<div class="av u">U</div><div class="mw"><div class="m">${html}</div><div class="mt">${nowT()}</div></div>`;
+  conv.appendChild(d);conv.scrollTop=conv.scrollHeight;
+}
+function clearC(){conv.innerHTML='';addBub('v','Log cleared. Say <strong>Hi Vaani</strong> to restart.')}
+
+// ─ Speech synthesis ──────────────────────────────
+const synth=window.speechSynthesis;
+let voices=[];
+const loadV=()=>voices=synth.getVoices();
+loadV();if(speechSynthesis.onvoiceschanged!==undefined)speechSynthesis.onvoiceschanged=loadV;
+
+function speak(text,histHtml){
+  synth.cancel();
+  if(histHtml!=='')addBub('v',histHtml!=null?histHtml:text);
+  goSpeak(text);
+  const utt=new SpeechSynthesisUtterance(text.replace(/<[^>]+>/g,''));
+  const v=voices.find(v=>v.lang.startsWith('en')&&v.name.toLowerCase().includes('google'))
+        ||voices.find(v=>v.lang.startsWith('en')&&v.localService)
+        ||voices.find(v=>v.lang.startsWith('en'))||voices[0];
+  if(v){utt.voice=v;}
+  utt.rate=1.1;utt.pitch=1.05;utt.volume=1;
+  utt.onend=utt.onerror=()=>{ goIdle(); };
+  synth.speak(utt);
+}
+
+// ─ Sites ─────────────────────────────────────────
+const SITES={
+  youtube:'https://www.youtube.com',google:'https://www.google.com',
+  facebook:'https://www.facebook.com',instagram:'https://www.instagram.com',
+  twitter:'https://www.twitter.com',x:'https://www.x.com',
+  github:'https://github.com',gmail:'https://mail.google.com',
+  whatsapp:'https://web.whatsapp.com',netflix:'https://www.netflix.com',
+  amazon:'https://www.amazon.in',flipkart:'https://www.flipkart.com',
+  maps:'https://maps.google.com',news:'https://news.google.com',
+  wikipedia:'https://en.wikipedia.org',chatgpt:'https://chat.openai.com',
+  stackoverflow:'https://stackoverflow.com',reddit:'https://www.reddit.com',
+  linkedin:'https://www.linkedin.com',spotify:'https://open.spotify.com',
+  drive:'https://drive.google.com',gmail2:'https://mail.google.com',
+  meet:'https://meet.google.com',zoom:'https://zoom.us',
+  swiggy:'https://swiggy.com',zomato:'https://zomato.com',
+  hotstar:'https://www.hotstar.com',primevideo:'https://www.primevideo.com',
+  udemy:'https://udemy.com',coursera:'https://coursera.org',
+  paytm:'https://paytm.com',phonepe:'https://phonepe.com',
+};
+
+const JOKES=[
+  "Why don't scientists trust atoms? Because they make up everything! 😄",
+  "Why do programmers prefer dark mode? Because light attracts bugs! 🐛",
+  "How do you comfort a JavaScript bug? You console it. 💻",
+  "Why did the scarecrow win an award? Outstanding in his field! 🌾",
+  "A SQL query walks into a bar and says: Can I join you? 😂",
+  "Why do Java developers wear glasses? Because they don't C#. 👓",
+  "What do you call a fish without eyes? A fsh. 🐟",
+  "Why can't you trust stairs? Because they're always up to something. 🪜",
+];
+
+// ─ NLU command processor ────────────────────────
+function processCmd(raw){
+  if(!raw||!raw.trim())return;
+  raw=raw.trim();
+  const q=raw.toLowerCase();
+  addBub('u',raw);
+  goListen();
+
+  // ── Tab control ───────────────────────────────
+  if(/\b(open|new)\s+(a\s+)?new\s+tab\b|^new\s+tab$/.test(q)){
+    gotoURL('about:blank','New Tab');speak('Opened a new tab!',null);return;
+  }
+  if(/\b(close|shut)\s+(this\s+|current\s+)?tab\b/.test(q)){
+    speak('Closing this tab!',null);setTimeout(()=>window.close(),1200);return;
+  }
+  if(/\bgo\s+back\b|\bback\s+page\b|\bprevious\s+page\b/.test(q)){
+    history.back();speak('Going back!','⬅️ Going back.');return;
+  }
+  if(/\bgo\s+forward\b|\bforward\s+page\b|\bnext\s+page\b/.test(q)){
+    history.forward();speak('Going forward!','➡️ Going forward.');return;
+  }
+  if(/\b(refresh|reload)\s*(page|tab)?\b/.test(q)){
+    speak('Refreshing!',null);setTimeout(()=>location.reload(),1000);return;
+  }
+  if(/\bscroll\s+(down|up|to\s+top|to\s+bottom)\b/.test(q)){
+    const u=q.includes('up')||q.includes('top');
+    if(q.includes('top'))window.scrollTo({top:0,behavior:'smooth'});
+    else if(q.includes('bottom'))window.scrollTo({top:9999,behavior:'smooth'});
+    else window.scrollBy({top:u?-400:400,behavior:'smooth'});
+    speak(`Scrolling ${u?'up':'down'}!`,`${u?'⬆️':'⬇️'} Scrolling.`);return;
+  }
+
+  // ── Stop ───────────────────────────────────────
+  if(/^(stop|quit|bye|goodbye|exit|cancel|sleep|never\s+mind)/.test(q)){
+    speak("Goodbye! 👋 Say 'Hi Vaani' anytime.",'Goodbye! 👋');return;
+  }
+
+  // ── Time ───────────────────────────────────────
+  if(/\b(time|clock)\b/.test(q)&&!/weather/.test(q)){
+    const t=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true});
+    speak(`The current time is ${t}.`,`⏰ It's <strong>${t}</strong>`);return;
+  }
+
+  // ── Date ───────────────────────────────────────
+  if(/\b(date|today|what\s+day|what\s+month|what\s+year)\b/.test(q)&&!/weather|update|birthday/.test(q)){
+    const d=new Date().toLocaleDateString('en-IN',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+    speak(`Today is ${d}.`,`📅 <strong>${d}</strong>`);return;
+  }
+
+  // ── Math ───────────────────────────────────────
+  const cM=q.match(/(?:what(?:'s| is| are)?|calculate|compute|solve)\s+(.+?)(?:\?|$)/i);
+  if(cM){
+    let e=cM[1]
+      .replace(/plus/gi,'+').replace(/minus|subtract/gi,'-')
+      .replace(/times|multiplied\s+by|into/gi,'*')
+      .replace(/divided\s+by|over/gi,'/')
+      .replace(/squared/gi,'**2').replace(/cubed/gi,'**3')
+      .replace(/percent/gi,'/100');
+    if(/^[\d\s+\-*/().]+$/.test(e.replace(/\s/g,''))){
+      try{const r=Function('"use strict";return('+e+')')();
+        if(typeof r==='number'&&isFinite(r)){
+          const n=Number.isInteger(r)?r:+r.toFixed(4);
+          speak(`The answer is ${n}.`,`🔢 <strong>${n}</strong>`);return;
+        }
+      }catch(_){}
+    }
+  }
+
+  // ── Joke ───────────────────────────────────────
+  if(/\b(joke|funny|laugh|humor)\b/.test(q)){
+    const j=JOKES[Math.floor(Math.random()*JOKES.length)];speak(j,j);return;
+  }
+
+  // ── Identity ───────────────────────────────────
+  if(/who\s+are\s+you|what\s+are\s+you|your\s+name|introduce/.test(q)){
+    speak("I'm VAANI — Voice Activated AI Navigation Intelligence. I control your browser by voice!","I'm <strong>VAANI</strong> — your browser voice assistant.");return;
+  }
+
+  // ── Greetings ──────────────────────────────────
+  if(/^(hello|hi\b|hey\b|how\s+are\s+you|good\s+(morning|evening|afternoon)|what'?s\s+up|sup)/.test(q)){
+    const rs=["Hello! 😊 How can I help?","Hey! VAANI here — what do you need?","Hi! I'm all ears. 🎙️"];
+    speak(rs[Math.floor(Math.random()*rs.length)]);return;
+  }
+
+  // ── Weather ────────────────────────────────────
+  if(/\b(weather|temperature|forecast|rain|sunny)\b/.test(q)){
+    const city=q.replace(/weather|temperature|forecast|rain|sunny|in|at|for|what|is|today|tomorrow|\?/gi,'').trim();
+    const url=`https://www.google.com/search?q=weather+${encodeURIComponent(city||'today')}`;
+    speak(city?`Checking weather in ${city}!`:'Checking weather!',`🌦️ Weather${city?' for <strong>'+city+'</strong>':''}…`);
+    setTimeout(()=>gotoURL(url,city?'Weather:'+city:'Weather'),300);return;
+  }
+
+  // ── Play / music ───────────────────────────────
+  if(/\bplay\b/.test(q)){
+    const song=q.replace(/\bplay\b/i,'').replace(/\?$/,'').trim()||'music';
+    speak(`Playing ${song}!`,`🎵 Playing <strong>"${song}"</strong>…`);
+    setTimeout(()=>gotoURL(`https://www.youtube.com/results?search_query=${encodeURIComponent(song)}`,song.slice(0,18)),300);return;
+  }
+
+  // ── Open site ──────────────────────────────────
+  const oM=q.match(/(?:open|go\s+to|navigate\s+to|launch|visit|take\s+me\s+to)\s+(.+?)(?:\?|$)/);
+  if(oM){
+    const s=oM[1].replace(/\?$/,'').trim().toLowerCase();
+    const key=Object.keys(SITES).find(k=>s.includes(k)||k.includes(s.split(' ')[0]));
+    if(key){speak(`Opening ${key}!`,`🌐 Opening <strong>${key}</strong>…`);setTimeout(()=>gotoURL(SITES[key],key),300);return;}
+    if(/\.(com|org|in|io|net|co|app)/.test(s)){
+      speak(`Opening ${s}!`,`🌐 Opening <strong>${s}</strong>…`);setTimeout(()=>gotoURL('https://'+s,s),300);return;
+    }
+  }
+
+  // ── Directions ─────────────────────────────────
+  const dirM=q.match(/(?:directions?\s+to|navigate\s+to|how\s+to\s+reach|take\s+me\s+to|route\s+to|where\s+is)\s+(.+?)(?:\?|$)/);
+  if(dirM){
+    const dest=dirM[1].replace(/\?$/,'').trim();
+    speak(`Getting directions to ${dest}!`,`🗺️ Directions to <strong>${dest}</strong>…`);
+    setTimeout(()=>gotoURL(`https://maps.google.com/?q=${encodeURIComponent(dest)}`,dest.slice(0,16)),300);return;
+  }
+
+  // ── News ───────────────────────────────────────
+  if(/\b(news|headlines|breaking|current\s+events)\b/.test(q)){
+    speak("Opening the latest news!",`📰 Opening news…`);
+    setTimeout(()=>gotoURL('https://news.google.com','News'),300);return;
+  }
+
+  // ── Default: search in new tab ──────────────────
+  const sM=q.match(/(?:search(?:\s+for)?|find|look\s+up|google)\s+(.+?)(?:\?|$)/);
+  const sq=sM?sM[1]:raw;
+  speak(`Searching for ${sq}.`,`🔍 Searching for <strong>"${sq}"</strong>…`);
+  setTimeout(()=>gotoURL(`https://www.google.com/search?q=${encodeURIComponent(sq)}`,sq.slice(0,18)),300);
+}
+
+function go(t){processCmd(t)}
+
+// ─ Wake word ─────────────────────────────────────
+const WK_PATTERN=/(hi|hey|hello|hai|okay|ok|aye|yo)\s*(vaani|vani|bani|fani|wani|vane|vanee|barney|bonnie|bunny|body|boon|bonny|funny|money|sunny)/i;
+const WK_GREETS=['hi','hey','hello','hai','okay','ok','aye'];
+const WK_NAMES=['vaani','vani','bani','fani','wani','vane','vanee','barney','bonnie','bunny'];
+
+function isWake(t){
+  t=t.toLowerCase();
+  if(WK_PATTERN.test(t))return true;
+  return WK_GREETS.some(g=>t.split(' ').includes(g))&&WK_NAMES.some(n=>t.includes(n));
+}
+function stripWake(t){
+  return t.toLowerCase()
+    .replace(WK_PATTERN,'')
+    .replace(/\b(hi|hey|hello|hai|okay|ok|vaani|vani|bani|fani|wani|vane|vanee|barney|bonnie|bunny)\b/gi,'')
+    .replace(/\s+/g,' ').trim();
+}
+
+// ─ Speech recognition ────────────────────────────
+let rec=null;
+let recRunning=false;
+
+function createRec(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR)return null;
+  const r=new SR();
+  r.continuous=true;
+  r.interimResults=true;
+  r.lang='en-IN';
+  r.maxAlternatives=6;
+
+  r.onstart=()=>{
+    recRunning=true;
+    if(ST==='idle'&&!awaitCmd)goIdle();
+  };
+
+  r.onresult=ev=>{
+    let interim='',final='';
+    Array.from(ev.results).forEach(res=>{
+      if(res.isFinal){
+        let best=res[0].transcript;
+        for(let i=0;i<res.length;i++){
+          if(!awaitCmd&&isWake(res[i].transcript)){best=res[i].transcript;break;}
+        }
+        final+=best+' ';
+      } else {
+        interim+=res[0].transcript;
+      }
+    });
+
+    if(ST!=='speak'&&(final||interim)){
+      ltxt.innerHTML=final
+        ?`${final}<span class="interim">${interim}</span>`
+        :`<span class="interim">${interim}</span>`;
+      ltxt.className='live-txt';
+    }
+
+    if(!final.trim())return;
+    const full=final.trim();
+
+    if(!awaitCmd){
+      if(isWake(full)){
+        clearTimeout(cmdTmr);
+        awaitCmd=true;
+        const rest=stripWake(full);
+        cmdBuf=rest;
+        goWake();
+        if(rest.length>2){
+          const c=rest;cmdBuf='';awaitCmd=false;
+          setTimeout(()=>processCmd(c),600);
+        } else {
+          cmdTmr=setTimeout(()=>{
+            if(awaitCmd){awaitCmd=false;cmdBuf='';
+              speak("I didn't catch a command. Say 'Hi Vaani' again!",'');
+              setTimeout(goIdle,2500);}
+          },8000);
+        }
+      }
+    } else {
+      clearTimeout(cmdTmr);
+      cmdBuf+=' '+full;
+      goListen();
+      clearTimeout(silTmr);
+      silTmr=setTimeout(()=>{
+        const c=cmdBuf.trim();
+        cmdBuf='';awaitCmd=false;
+        if(c.length>0)processCmd(c);
+        else{speak("I didn't catch that. Try again!",'');setTimeout(goIdle,2000);}
+      },2200);
+    }
+  };
+
+  r.onerror=ev=>{
+    recRunning=false;
+    if(ev.error==='not-allowed'){
+      setState('err','Microphone access denied','','err','⚠️');
+      document.getElementById('permOv').style.display='flex';
+      return;
+    }
+    if(ev.error==='no-speech'){
+      if(awaitCmd){
+        awaitCmd=false;cmdBuf='';
+        if(ST!=='speak')speak("No speech heard. Say 'Hi Vaani' again!",'');
+        setTimeout(goIdle,2500);
+      }
+      return;
+    }
+  };
+
+  r.onend=()=>{
+    recRunning=false;
+    if(ST!=='err'){
+      setTimeout(()=>{
+        if(!recRunning){
+          try{r.start();recRunning=true;}
+          catch(_){setTimeout(()=>{try{r.start()}catch(__){}},500);}
+        }
+      },180);
+    }
+  };
+  return r;
+}
+
+function manualTrigger(){
+  if(ST==='speak'){synth.cancel();goIdle();return;}
+  clearTimeout(cmdTmr);clearTimeout(silTmr);
+  awaitCmd=true;cmdBuf='';goWake();
+  cmdTmr=setTimeout(()=>{
+    if(awaitCmd){awaitCmd=false;speak("Didn't catch anything — tap me again!",'');setTimeout(goIdle,2500);}
+  },8000);
+}
+
+// ─ Init ──────────────────────────────────────────
+if(!window.SpeechRecognition&&!window.webkitSpeechRecognition){
+  document.getElementById('permOv').style.display='none';
+  document.getElementById('noSupOv').style.display='flex';
+}
+
+document.getElementById('allowBtn').addEventListener('click',async()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){
+    document.getElementById('permOv').style.display='none';
+    document.getElementById('noSupOv').style.display='flex';
+    return;
+  }
+  try{
+    await navigator.mediaDevices.getUserMedia({audio:true});
+    document.getElementById('permOv').style.display='none';
+    rec=createRec();rec.start();recRunning=true;
+    goIdle();
+    setTimeout(()=>speak("VAANI is ready! Say Hi Vaani then give any command. You can also type below or click the buttons.",'✅ <strong>VAANI ONLINE.</strong> Say <b>"Hi Vaani"</b> to start.'),500);
+  }catch(err){
+    setState('err','Microphone denied','','err','⚠️');
+  }
+});
+
+// ─ Keyboard shortcuts ────────────────────────────
+document.addEventListener('keydown',e=>{
+  if(e.code==='Space'&&e.target===document.body){e.preventDefault();manualTrigger();}
+  if(e.code==='Escape'){synth.cancel();awaitCmd=false;cmdBuf='';goIdle();}
+});
+
+// Keep speech synth alive (Chrome bug: pauses after 15s)
+setInterval(()=>{
+  if(synth.paused)synth.resume();
+},10000);
+</script>
+</body>
+</html>
